@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>DL Analogue — Stereo Console VU Meter Prototype</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="workspace">
+    <header class="stage-header">
+      <div class="stage-title">
+        <h1>DL ANALOGUE</h1>
+        <span class="stage-badge" id="paletteBadge">A · Console Slate</span>
+        <span class="stage-badge" id="dimsBadge">820 × 452</span>
+      </div>
+      <div class="size-presets" aria-label="Window Size Presets">
+        <button class="size-btn" data-size="480x210" type="button">Strip</button>
+        <button class="size-btn active" data-size="820x452" type="button">Console</button>
+        <button class="size-btn" data-size="960x520" type="button">Bridge</button>
+      </div>
+    </header>
+
+    <!-- Resizable VST3 Plugin Prototype Window -->
+    <section class="plugin-shell" id="pluginShell" data-palette="slate" aria-label="DL Analogue VST3 Meter">
+      <div class="top-bar" id="topBar">
+        <div class="pill-select-wrap w-mode">
+          <select class="pill-select" id="modeSelect" aria-label="Meter Mode">
+            <option value="0" selected>VU</option>
+            <option value="1">VU Fast</option>
+            <option value="2">PPM</option>
+          </select>
+        </div>
+
+        <div class="pill-select-wrap w-line">
+          <select class="pill-select" id="lineupSelect" aria-label="LineUp">
+            <option value="0" selected>LineUp  +4 dBu</option>
+            <option value="1">LineUp  0 dBu</option>
+            <option value="2">LineUp  +6 dBu</option>
+            <option value="3">LineUp  -10 dBV</option>
+          </select>
+        </div>
+
+        <div class="pill-select-wrap w-ref">
+          <select class="pill-select" id="refSelect" aria-label="Reference Level">
+            <option value="-20">Ref  -20.0 dBFS</option>
+            <option value="-18" selected>Ref  -18.0 dBFS</option>
+            <option value="-16">Ref  -16.0 dBFS</option>
+            <option value="-14">Ref  -14.0 dBFS</option>
+            <option value="-12">Ref  -12.0 dBFS</option>
+            <option value="-10">Ref  -10.0 dBFS</option>
+            <option value="-9">Ref  -9.0 dBFS</option>
+          </select>
+        </div>
+
+        <div class="pill-select-wrap w-rout">
+          <select class="pill-select" id="routingSelect" aria-label="Channel Routing">
+            <option value="0" selected>Stereo</option>
+            <option value="1">Mid / Side</option>
+            <option value="2">Mono</option>
+          </select>
+        </div>
+
+        <div class="icon-group">
+          <button class="icon-btn" id="paletteBtn" type="button" title="Cycle Palette (Slate / Tungsten / Midnight)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+              <rect x="4" y="5" width="6.5" height="13" rx="1.5" transform="rotate(-14 7 15)" fill="#e8e8e2" stroke="#111"/>
+              <rect x="8.8" y="4.5" width="6.5" height="13" rx="1.5" fill="#f5c96e" stroke="#111"/>
+              <rect x="13.5" y="5" width="6.5" height="13" rx="1.5" transform="rotate(14 16 15)" fill="#ff3b52" stroke="#111"/>
+            </svg>
+          </button>
+
+          <button class="icon-btn" id="collapseBtn" type="button" title="Collapse to Meters Only">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+              <rect x="3" y="4" width="18" height="5" rx="1" fill="currentColor" stroke="none" opacity="0.85"/>
+              <polyline points="8.5 13 12 16.5 15.5 13"/>
+            </svg>
+          </button>
+
+          <button class="icon-btn" id="pinBtn" type="button" title="Pin Always on Top (Off by default)">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M16 4l4 4-1.5 1.5-1.1-.4-3.2 3.2.4 2.9-1.4 1.4-3.5-3.5-4.4 4.4-1.3-1.3 4.4-4.4-3.5-3.5 1.4-1.4 2.9.4 3.2-3.2-.4-1.1L16 4z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Floating overlay controls revealed on hover/tap when collapsed to Meters-Only -->
+      <div class="floating-controls" id="floatingControls">
+        <button class="icon-btn" id="floatPaletteBtn" type="button" title="Cycle Palette">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <rect x="4" y="5" width="6.5" height="13" rx="1.5" transform="rotate(-14 7 15)" fill="#e8e8e2" stroke="#111"/>
+            <rect x="8.8" y="4.5" width="6.5" height="13" rx="1.5" fill="#f5c96e" stroke="#111"/>
+            <rect x="13.5" y="5" width="6.5" height="13" rx="1.5" transform="rotate(14 16 15)" fill="#ff3b52" stroke="#111"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="floatExpandBtn" type="button" title="Show Outer Controls">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+            <polyline points="8.5 14 12 10.5 15.5 14"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="floatPinBtn" type="button" title="Pin Always on Top">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M16 4l4 4-1.5 1.5-1.1-.4-3.2 3.2.4 2.9-1.4 1.4-3.5-3.5-4.4 4.4-1.3-1.3 4.4-4.4-3.5-3.5 1.4-1.4 2.9.4 3.2-3.2-.4-1.1L16 4z"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="console-body" id="consoleBody">
+        <span class="screw tl" aria-hidden="true"></span>
+        <span class="screw tr" aria-hidden="true"></span>
+        <span class="screw bl" aria-hidden="true"></span>
+        <span class="screw br" aria-hidden="true"></span>
+
+        <div class="channel-col">
+          <div class="channel-header" id="leftLabel">L</div>
+          <div class="meter-canvas-wrap" id="leftMeterWrap" title="Tap to reset Peak / Max">
+            <canvas class="meter-canvas" id="leftCanvas"></canvas>
+          </div>
+          <div class="readout-row">
+            <div class="readout-box">
+              <span class="readout-lbl">current</span>
+              <span class="readout-val" id="leftCur">−∞</span>
+            </div>
+            <div class="readout-box max-box" id="leftMaxBox" title="Tap to reset Max">
+              <span class="readout-lbl">max</span>
+              <span class="readout-val" id="leftMax">−∞</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="channel-col">
+          <div class="channel-header" id="rightLabel">R</div>
+          <div class="meter-canvas-wrap" id="rightMeterWrap" title="Tap to reset Peak / Max">
+            <canvas class="meter-canvas" id="rightCanvas"></canvas>
+          </div>
+          <div class="readout-row">
+            <div class="readout-box">
+              <span class="readout-lbl">current</span>
+              <span class="readout-val" id="rightCur">−∞</span>
+            </div>
+            <div class="readout-box max-box" id="rightMaxBox" title="Tap to reset Max">
+              <span class="readout-lbl">max</span>
+              <span class="readout-val" id="rightMax">−∞</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Touch & Mouse Resize Handle -->
+      <div class="resize-grip" id="resizeGrip" title="Drag to resize plugin window">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <line x1="11" y1="3" x2="3" y2="11"/>
+          <line x1="11" y1="7" x2="7" y2="11"/>
+        </svg>
+      </div>
+    </section>
+
+    <!-- Live Interactive Audio Test Bench for iPad Preview -->
+    <section class="bench" aria-label="Signal Generator Test Bench">
+      <div class="bench-row">
+        <div class="bench-controls">
+          <button class="btn primary" id="playBtn" type="button">▶ Start Signal</button>
+          <select class="bench-select" id="signalSelect" aria-label="Test Signal">
+            <option value="mixbus" selected>Analog Stereo Mix Bus</option>
+            <option value="hotmaster">Hot Master (Push Red + LED)</option>
+            <option value="tone0vu">1 kHz 0 VU Tone Burst (300ms)</option>
+            <option value="pingpong">Wide Stereo Ping-Pong (Test M/S)</option>
+            <option value="mic">Live iPad / Device Microphone</option>
+          </select>
+          <button class="btn" id="monitorBtn" type="button" title="Toggle audible speaker output">🔇 Visual Only</button>
+          <button class="btn" id="peakHoldBtn" type="button" title="Cycle red peak needle hold mode">Peak: Auto 2s</button>
+          <button class="btn" id="resetPeakBtn" type="button">Reset Max</button>
+        </div>
+      </div>
+
+      <div class="bench-row">
+        <div class="slider-group">
+          <label for="trimSlider">Input Drive Trim</label>
+          <input type="range" id="trimSlider" min="-12" max="12" step="0.5" value="0" />
+          <span class="slider-val" id="trimValue">0.0 dB</span>
+        </div>
+      </div>
+
+      <div class="bench-footer">
+        <span>True 2nd-order D'Arsonval coil physics (300 ms ANSI rise, ~1.1% overshoot, soft end-stops). Drag bottom-right grip to resize; tap meters to reset max.</span>
+        <a href="https://github.com/DominickNola/dl-analogue" target="_blank" rel="noopener">GitHub Repo &amp; macOS VST3/AU ↗</a>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

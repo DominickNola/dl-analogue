@@ -1,0 +1,15 @@
+# Visual Studio / Xcode / CMake / IDE
+build/
+build-*/
+cmake-build-*/
+.cache/
+.vscode/
+.idea/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+.DS_Store
+Thumbs.db
+
+# Node / Web preview artifacts (if any)
+node_modules/
+dist/

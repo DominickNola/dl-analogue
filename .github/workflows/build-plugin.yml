@@ -1,0 +1,67 @@
+name: Build DL Analogue VST3 / AU / Standalone
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    name: macOS Universal (arm64 + x86_64) VST3 + AU
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake (Universal Release)
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DDL_ANALOGUE_COPY_PLUGIN=OFF \
+            -DDL_ANALOGUE_BUILD_TESTS=ON
+
+      - name: Build VST3, AU, Standalone, and Tests
+        run: cmake --build build --config Release -j $(sysctl -n hw.ncpu)
+
+      - name: Run C++20 DSP Physics Tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Ad-hoc sign bundles for local Mac mini use
+        run: |
+          codesign --force --deep --sign - "build/DLAnalogue_artefacts/Release/VST3/DL Analogue.vst3"
+          codesign --force --deep --sign - "build/DLAnalogue_artefacts/Release/AU/DL Analogue.component"
+          codesign --force --deep --sign - "build/DLAnalogue_artefacts/Release/Standalone/DL Analogue.app"
+
+      - name: Package macOS Release Bundles
+        run: |
+          mkdir -p dist-macos
+          cp -R "build/DLAnalogue_artefacts/Release/VST3/DL Analogue.vst3" dist-macos/
+          cp -R "build/DLAnalogue_artefacts/Release/AU/DL Analogue.component" dist-macos/
+          cp -R "build/DLAnalogue_artefacts/Release/Standalone/DL Analogue.app" dist-macos/
+
+      - name: Upload macOS VST3 / AU / Standalone Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DL-Analogue-macOS-Universal
+          path: dist-macos/
+
+  linux:
+    name: Linux VST3 & DSP Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install JUCE Linux Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libfreetype-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libfontconfig1-dev
+
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target DLAnalogue_VST3 dl_analogue_tests
+
+      - name: Run C++20 DSP Physics Tests
+        run: ctest --test-dir build --output-on-failure
