@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
 
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS deployment version")
+endif()
+
 project(DLAnalogue VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -8,7 +12,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(APPLE)
     enable_language(OBJCXX)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS deployment version")
 endif()
 
 option(DL_ANALOGUE_COPY_PLUGIN "Copy built VST3/AU to local system plug-in folder after build" OFF)

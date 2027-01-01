@@ -11,6 +11,7 @@ BUILD_DIR="${ROOT_DIR}/build-macos"
 echo "==> Configuring DL Analogue (Release, Universal arm64 + x86_64)..."
 cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
   -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
   -DDL_ANALOGUE_COPY_PLUGIN=ON \
   -DDL_ANALOGUE_BUILD_TESTS=ON
