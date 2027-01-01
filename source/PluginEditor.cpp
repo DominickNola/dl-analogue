@@ -19,7 +19,8 @@ DLAnalogueAudioProcessorEditor::DLAnalogueAudioProcessorEditor(DLAnalogueAudioPr
     configureCombo(modeBox_, {"VU", "VU Fast", "PPM"});
     configureCombo(lineUpBox_, {"LineUp  +4 dBu", "LineUp  0 dBu", "LineUp  +6 dBu", "LineUp  -10 dBV"});
     configureCombo(refBox_, {"Ref  -20.0 dBFS", "Ref  -18.0 dBFS", "Ref  -16.0 dBFS",
-                             "Ref  -14.0 dBFS", "Ref  -12.0 dBFS", "Ref  -10.0 dBFS", "Ref  -9.0 dBFS"});
+                             "Ref  -14.0 dBFS", "Ref  -12.0 dBFS", "Ref  -10.0 dBFS",
+                             "Ref  -9.0 dBFS", "Ref  -8.0 dBFS", "Ref  -6.0 dBFS"});
     configureCombo(routingBox_, {"Stereo", "Mid / Side", "Mono"});
 
     modeAttachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "meter_mode", modeBox_);

@@ -98,7 +98,7 @@ void testEndStopsAndOverloadLed() {
 
     // Slam with full-scale 0 dBFS sine (+18 VU above reference)
     for (int i = 0; i < 48000; ++i) {
-        ch.processSample(static_cast<float>(0.995 * std::sin(kTwoPi * 1000.0 * static_cast<double>(i) / 48000.0)));
+        ch.processSample(static_cast<float>(1.0 * std::sin(kTwoPi * 1000.0 * static_cast<double>(i) / 48000.0)));
     }
     if (ch.needleLinear() > AnalogMeterChannel::kMaxStopLinear + 1e-6) {
         std::cerr << "[FAIL] Needle exceeded mechanical end-stop\n";
@@ -109,6 +109,32 @@ void testEndStopsAndOverloadLed() {
         std::exit(1);
     }
     std::cout << "[PASS] Mechanical end-stop & Peak LED clip trigger\n";
+}
+
+void testQuietTrackWithTransientsDoesNotFalseClip() {
+    AnalogMeterChannel ch;
+    ch.prepare(48000.0);
+    ch.setReferenceDbFS(-18.0);
+
+    // Quiet -24 dBFS sine bed with sharp -6 dBFS (0.50) 2ms drum transients every 250ms
+    const double bedAmp = std::pow(10.0, -24.0 / 20.0) * std::sqrt(2.0);
+    for (int i = 0; i < 48000; ++i) {
+        double s = bedAmp * std::sin(kTwoPi * 440.0 * static_cast<double>(i) / 48000.0);
+        if ((i % 12000) < 96) { // 2ms sharp transient at -6 dBFS
+            s = 0.50 * std::sin(kTwoPi * 1800.0 * static_cast<double>(i) / 48000.0);
+        }
+        ch.processSample(static_cast<float>(s));
+    }
+    if (ch.peakNeedleLinear() > 0.85) {
+        std::cerr << "[FAIL] Red peak needle falsely pegged on quiet track transients: "
+                  << ch.peakNeedleLinear() << "\n";
+        std::exit(1);
+    }
+    if (ch.overloadLed() > 0.01 || ch.digitalClipped()) {
+        std::cerr << "[FAIL] Overload LED falsely triggered on quiet track transients\n";
+        std::exit(1);
+    }
+    std::cout << "[PASS] Quiet track with sharp -6 dBFS transients does not false-clip red needle or LED\n";
 }
 
 void testStereoMidSideAndReset() {
@@ -150,6 +176,7 @@ int main() {
     testAnsiVuBallistics(48000.0);
     testSampleRateInvariance();
     testEndStopsAndOverloadLed();
+    testQuietTrackWithTransientsDoesNotFalseClip();
     testStereoMidSideAndReset();
     std::cout << "All DSP tests passed!\n";
     return 0;

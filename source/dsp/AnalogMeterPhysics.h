@@ -147,10 +147,9 @@ public:
             }
         }
 
-        // 3. Secondary thin red Peak/Hold needle (tracks instantaneous peak/VU max on same arc)
-        const double peakCandidate = std::max(coilPos_, std::min(absSample * invPeakRefGain_, kMaxStopLinear));
-        if (peakCandidate >= peakNeedleLinear_) {
-            peakNeedleLinear_ = peakCandidate;
+        // 3. Secondary thin red Peak/Hold needle (tracks VU/PPM needle peak, matching SSL Meter)
+        if (coilPos_ >= peakNeedleLinear_) {
+            peakNeedleLinear_ = coilPos_;
             peakHoldSamples_ = peakHoldDurationSamples_;
         } else if (peakHoldMode_ == PeakHoldMode::Auto2s) {
             if (peakHoldSamples_ > 0) {
@@ -170,9 +169,9 @@ public:
             hasMax_ = true;
         }
 
-        // 5. Recessed Peak / Overload LED (lights on >= +3.0 VU overload or digital clip >= -0.1 dBFS)
-        const bool isDigitalClip = (absSample >= 0.988553); // -0.1 dBFS
-        const bool isVuOverload = (coilPos_ >= kPlus3VuLinear * 0.995) || (peakCandidate >= kPlus3VuLinear);
+        // 5. Recessed Peak / Overload LED (lights on VU pegging >= +3.0 VU or actual digital clip >= 0.0 dBFS)
+        const bool isDigitalClip = (absSample >= 0.9999); // True 0.0 dBFS digital clip (does not false-trigger on -0.1 dBFS mastered ceilings)
+        const bool isVuOverload = (coilPos_ >= kPlus3VuLinear * 0.995);
         if (isDigitalClip) {
             digitalClipped_ = true;
         }

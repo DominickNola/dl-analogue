@@ -4,7 +4,7 @@
 namespace dl_analogue {
 
 namespace {
-constexpr double kRefDbValues[] = { -20.0, -18.0, -16.0, -14.0, -12.0, -10.0, -9.0 };
+constexpr double kRefDbValues[] = { -20.0, -18.0, -16.0, -14.0, -12.0, -10.0, -9.0, -8.0, -6.0 };
 }
 
 double DLAnalogueAudioProcessor::getRefDbFSFromIndex(int index) noexcept {
@@ -34,7 +34,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout DLAnalogueAudioProcessor::cr
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"ref_dbfs", 1}, "Reference",
         juce::StringArray{"Ref  -20.0 dBFS", "Ref  -18.0 dBFS", "Ref  -16.0 dBFS",
-                          "Ref  -14.0 dBFS", "Ref  -12.0 dBFS", "Ref  -10.0 dBFS", "Ref  -9.0 dBFS"},
+                          "Ref  -14.0 dBFS", "Ref  -12.0 dBFS", "Ref  -10.0 dBFS",
+                          "Ref  -9.0 dBFS", "Ref  -8.0 dBFS", "Ref  -6.0 dBFS"},
         1)); // Default -18.0 dBFS
 
     params.push_back(std::make_unique<juce::AudioParameterChoice>(

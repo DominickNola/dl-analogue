@@ -151,9 +151,8 @@ export class AnalogMeterChannel {
       if (this.coilVel > 0) this.coilVel = -this.coilVel * 0.18;
     }
 
-    const peakCandidate = Math.max(this.coilPos, Math.min(absSample * this.invPeakRefGain, MAX_STOP_LINEAR));
-    if (peakCandidate >= this.peakNeedleLinear) {
-      this.peakNeedleLinear = peakCandidate;
+    if (this.coilPos >= this.peakNeedleLinear) {
+      this.peakNeedleLinear = this.coilPos;
       this.peakHoldSamples = this.peakHoldDurationSamples;
     } else if (this.peakHoldMode === PeakHoldMode.Auto2s) {
       if (this.peakHoldSamples > 0) {
@@ -172,8 +171,8 @@ export class AnalogMeterChannel {
       this.hasMax = true;
     }
 
-    const isDigitalClip = absSample >= 0.988553;
-    const isVuOverload = this.coilPos >= PLUS3_VU_LINEAR * 0.995 || peakCandidate >= PLUS3_VU_LINEAR;
+    const isDigitalClip = absSample >= 0.9999;
+    const isVuOverload = this.coilPos >= PLUS3_VU_LINEAR * 0.995;
     if (isDigitalClip) this.digitalClipped = true;
 
     if (isDigitalClip || isVuOverload) {
