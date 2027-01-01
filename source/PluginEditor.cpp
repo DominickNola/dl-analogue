@@ -69,24 +69,12 @@ DLAnalogueAudioProcessorEditor::DLAnalogueAudioProcessorEditor(DLAnalogueAudioPr
     floatPinButton_.onClick = [this]() { togglePinned(); };
     addChildComponent(floatPinButton_);
 
-    // Listen to parameter changes
-    apvts.addParameterListener("palette", this);
-    apvts.addParameterListener("collapsed", this);
-    apvts.addParameterListener("meter_mode", this);
-    apvts.addParameterListener("peak_hold", this);
-    apvts.addParameterListener("routing", this);
-
-    // Initialize UI state from APVTS
-    const auto initPalette = static_cast<PaletteId>(static_cast<int>(apvts.getRawParameterValue("palette")->load()));
-    const bool initCollapsed = apvts.getRawParameterValue("collapsed")->load() > 0.5f;
-    const auto initMode = static_cast<MeterMode>(static_cast<int>(apvts.getRawParameterValue("meter_mode")->load()));
-    const auto initPeakHold = static_cast<PeakHoldMode>(static_cast<int>(apvts.getRawParameterValue("peak_hold")->load()));
+    // Initialize UI state. Parameters are polled by the timer (never listened to,
+    // because APVTS listeners may be invoked on the audio thread).
+    const auto initPalette = processor_.getPalette();
+    const bool initCollapsed = processor_.getCollapsed();
 
     applyPalette(initPalette);
-    leftMeter_.setModeLabel(initMode == MeterMode::PPM ? "PPM" : "VU");
-    rightMeter_.setModeLabel(initMode == MeterMode::PPM ? "PPM" : "VU");
-    leftMeter_.setShowPeakNeedle(initPeakHold != PeakHoldMode::Off);
-    rightMeter_.setShowPeakNeedle(initPeakHold != PeakHoldMode::Off);
 
     // Resizable freely from compact pinned strip up to large studio meter bridge
     setResizable(true, true);
@@ -102,6 +90,7 @@ DLAnalogueAudioProcessorEditor::DLAnalogueAudioProcessorEditor(DLAnalogueAudioPr
     floatPinButton_.setToggleState(false, juce::dontSendNotification);
 
     applyCollapsedState(initCollapsed, false);
+    pollParameterAndStateChanges();
 
     // Smooth 60 Hz UI refresh (only repaints dirty regions when needle/LED moves)
     startTimerHz(60);
@@ -109,40 +98,52 @@ DLAnalogueAudioProcessorEditor::DLAnalogueAudioProcessorEditor(DLAnalogueAudioPr
 
 DLAnalogueAudioProcessorEditor::~DLAnalogueAudioProcessorEditor() {
     stopTimer();
-    auto& apvts = processor_.getAPVTS();
-    apvts.removeParameterListener("palette", this);
-    apvts.removeParameterListener("collapsed", this);
-    apvts.removeParameterListener("meter_mode", this);
-    apvts.removeParameterListener("peak_hold", this);
-    apvts.removeParameterListener("routing", this);
-
     windowPin_.setPinned(this, false);
     setLookAndFeel(nullptr);
 }
 
-void DLAnalogueAudioProcessorEditor::parameterChanged(const juce::String& parameterID, float newValue) {
-    juce::Component::SafePointer<DLAnalogueAudioProcessorEditor> safeThis(this);
-    juce::MessageManager::callAsync([safeThis, parameterID, newValue]() {
-        if (safeThis == nullptr) {
-            return;
-        }
-        if (parameterID == "palette") {
-            safeThis->applyPalette(static_cast<PaletteId>(static_cast<int>(newValue)));
-        } else if (parameterID == "collapsed") {
-            safeThis->applyCollapsedState(newValue > 0.5f, false);
-        } else if (parameterID == "meter_mode") {
-            const auto m = static_cast<MeterMode>(static_cast<int>(newValue));
-            const juce::String lbl = (m == MeterMode::PPM) ? "PPM" : "VU";
-            safeThis->leftMeter_.setModeLabel(lbl);
-            safeThis->rightMeter_.setModeLabel(lbl);
-        } else if (parameterID == "peak_hold") {
-            const bool show = static_cast<PeakHoldMode>(static_cast<int>(newValue)) != PeakHoldMode::Off;
-            safeThis->leftMeter_.setShowPeakNeedle(show);
-            safeThis->rightMeter_.setShowPeakNeedle(show);
-        } else if (parameterID == "routing") {
-            safeThis->repaint();
-        }
-    });
+void DLAnalogueAudioProcessorEditor::applyMeterModeLabel(int modeIndex) {
+    const juce::String lbl = (static_cast<MeterMode>(modeIndex) == MeterMode::PPM) ? "PPM" : "VU";
+    leftMeter_.setModeLabel(lbl);
+    rightMeter_.setModeLabel(lbl);
+}
+
+void DLAnalogueAudioProcessorEditor::applyPeakHoldVisibility(int peakHoldIndex) {
+    const bool show = static_cast<PeakHoldMode>(peakHoldIndex) != PeakHoldMode::Off;
+    leftMeter_.setShowPeakNeedle(show);
+    rightMeter_.setShowPeakNeedle(show);
+}
+
+void DLAnalogueAudioProcessorEditor::pollParameterAndStateChanges() {
+    using P = DLAnalogueAudioProcessor;
+
+    const int mode = processor_.getChoiceIndex("meter_mode", P::kNumMeterModes);
+    if (mode != lastMeterMode_) {
+        lastMeterMode_ = mode;
+        applyMeterModeLabel(mode);
+    }
+
+    const int peakHold = processor_.getChoiceIndex("peak_hold", P::kNumPeakHoldModes);
+    if (peakHold != lastPeakHold_) {
+        lastPeakHold_ = peakHold;
+        applyPeakHoldVisibility(peakHold);
+    }
+
+    const int routing = processor_.getChoiceIndex("routing", P::kNumRoutings);
+    if (routing != lastRouting_) {
+        lastRouting_ = routing;
+        repaint();
+    }
+
+    // UI preferences may be changed by the host restoring state (preset / undo)
+    const auto palette = processor_.getPalette();
+    if (palette != paletteId_) {
+        applyPalette(palette);
+    }
+    const bool collapsed = processor_.getCollapsed();
+    if (collapsed != collapsed_) {
+        applyCollapsedState(collapsed, false);
+    }
 }
 
 void DLAnalogueAudioProcessorEditor::applyPalette(PaletteId id) {
@@ -168,18 +169,14 @@ void DLAnalogueAudioProcessorEditor::applyPalette(PaletteId id) {
 }
 
 void DLAnalogueAudioProcessorEditor::cyclePalette() {
-    const int next = (static_cast<int>(paletteId_) + 1) % 3;
-    if (auto* param = processor_.getAPVTS().getParameter("palette")) {
-        param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(next)));
-    }
-    applyPalette(static_cast<PaletteId>(next));
+    const auto next = static_cast<PaletteId>((static_cast<int>(paletteId_) + 1) % DLAnalogueAudioProcessor::kNumPalettes);
+    processor_.setPalette(next);
+    applyPalette(next);
 }
 
 void DLAnalogueAudioProcessorEditor::toggleCollapsed() {
     const bool next = !collapsed_;
-    if (auto* param = processor_.getAPVTS().getParameter("collapsed")) {
-        param->setValueNotifyingHost(next ? 1.0f : 0.0f);
-    }
+    processor_.setCollapsed(next);
     applyCollapsedState(next, true);
 }
 
@@ -215,10 +212,18 @@ void DLAnalogueAudioProcessorEditor::applyCollapsedState(bool collapsed, bool ad
 }
 
 void DLAnalogueAudioProcessorEditor::togglePinned() {
-    pinned_ = !pinned_;
+    const bool wanted = !pinned_;
+    // setPinned() reports the real outcome: pinning is refused when the host
+    // embeds the editor inside its main window (it would float the whole DAW).
+    pinned_ = windowPin_.setPinned(this, wanted);
     pinButton_.setToggleState(pinned_, juce::dontSendNotification);
     floatPinButton_.setToggleState(pinned_, juce::dontSendNotification);
-    windowPin_.setPinned(this, pinned_);
+
+    const juce::String tip = (wanted && !pinned_)
+        ? "Pin unavailable: this host shows the plug-in inside its main window"
+        : "Pin Always on Top";
+    pinButton_.setTooltip(tip);
+    floatPinButton_.setTooltip(tip);
     repaint();
 }
 
@@ -275,8 +280,7 @@ void DLAnalogueAudioProcessorEditor::showContextMenu(juce::Point<int> screenPos)
     juce::PopupMenu menu;
     menu.setLookAndFeel(&lookAndFeel_);
 
-    auto& apvts = processor_.getAPVTS();
-    const int curPeak = static_cast<int>(apvts.getRawParameterValue("peak_hold")->load());
+    const int curPeak = processor_.getChoiceIndex("peak_hold", DLAnalogueAudioProcessor::kNumPeakHoldModes);
 
     menu.addItem(1, "Reset Peak / Max Hold");
     menu.addSeparator();
@@ -297,7 +301,9 @@ void DLAnalogueAudioProcessorEditor::showContextMenu(juce::Point<int> screenPos)
             safeThis->processor_.getMeterEngine().requestPeakReset();
         } else if (result >= 10 && result <= 12) {
             if (auto* param = safeThis->processor_.getAPVTS().getParameter("peak_hold")) {
+                param->beginChangeGesture();
                 param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(result - 10)));
+                param->endChangeGesture();
             }
         } else if (result == 20) {
             safeThis->toggleCollapsed();
@@ -314,6 +320,8 @@ void DLAnalogueAudioProcessorEditor::timerCallback() {
         mouseInside_ = insideNow;
         updateHoverControlsVisibility();
     }
+
+    pollParameterAndStateChanges();
 
     const auto snap = processor_.getMeterEngine().readSnapshot();
     leftMeter_.updateMeterState(snap.left.needleLinear, snap.left.peakNeedleLinear, snap.left.overloadLed);
@@ -339,7 +347,7 @@ void DLAnalogueAudioProcessorEditor::timerCallback() {
 }
 
 juce::String DLAnalogueAudioProcessorEditor::formatVuDb(float db, bool hasValue) {
-    if (!hasValue || db <= -39.5f) {
+    if (!hasValue || !std::isfinite(db) || db <= -39.5f) {
         return juce::String::charToString(0x2212) + juce::String::charToString(0x221E); // −∞
     }
     if (std::abs(db) < 0.05f) {
@@ -490,7 +498,7 @@ void DLAnalogueAudioProcessorEditor::paint(juce::Graphics& g) {
 
     // Channel Labels (L/R, M/S, or L+R/L+R)
     const auto routing = static_cast<ChannelRouting>(
-        static_cast<int>(processor_.getAPVTS().getRawParameterValue("routing")->load()));
+        processor_.getChoiceIndex("routing", DLAnalogueAudioProcessor::kNumRoutings));
     const juce::String leftLbl  = (routing == ChannelRouting::MidSide) ? "M" : (routing == ChannelRouting::MonoSum ? "L+R" : "L");
     const juce::String rightLbl = (routing == ChannelRouting::MidSide) ? "S" : (routing == ChannelRouting::MonoSum ? "L+R" : "R");
 

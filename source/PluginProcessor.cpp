@@ -18,6 +18,18 @@ DLAnalogueAudioProcessor::DLAnalogueAudioProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts_(*this, nullptr, "DLAnalogueState", createParameterLayout()) {
     setLatencySamples(0);
+    // Cache raw parameter pointers once so the audio thread never does string lookups
+    meterModeParam_ = apvts_.getRawParameterValue("meter_mode");
+    refParam_ = apvts_.getRawParameterValue("ref_dbfs");
+    routingParam_ = apvts_.getRawParameterValue("routing");
+    peakHoldParam_ = apvts_.getRawParameterValue("peak_hold");
+}
+
+int DLAnalogueAudioProcessor::getChoiceIndex(const char* paramId, int numChoices) const noexcept {
+    if (const auto* p = apvts_.getRawParameterValue(paramId)) {
+        return state_safety::choiceIndex(p->load(std::memory_order_relaxed), numChoices);
+    }
+    return 0;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout DLAnalogueAudioProcessor::createParameterLayout() {
@@ -46,12 +58,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout DLAnalogueAudioProcessor::cr
         juce::ParameterID{"peak_hold", 1}, "Peak Needle",
         juce::StringArray{"Auto 2s", "Infinite Hold", "Off"}, 0));
 
-    params.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{"palette", 1}, "Palette",
-        juce::StringArray{"Console Slate", "Warm Tungsten", "Midnight Phosphor"}, 0));
-
-    params.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID{"collapsed", 1}, "Meters Only", false));
+    // Note: palette and collapsed ("Meters Only") are UI preferences persisted in the
+    // plugin state rather than host-automatable parameters.
 
     return { params.begin(), params.end() };
 }
@@ -76,17 +84,22 @@ bool DLAnalogueAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts
 }
 
 void DLAnalogueAudioProcessor::syncEngineParameters() noexcept {
-    if (auto* p = apvts_.getRawParameterValue("meter_mode")) {
-        meterEngine_.setMeterMode(static_cast<MeterMode>(static_cast<int>(p->load())));
+    using state_safety::choiceIndex;
+    if (meterModeParam_ != nullptr) {
+        meterEngine_.setMeterMode(static_cast<MeterMode>(
+            choiceIndex(meterModeParam_->load(std::memory_order_relaxed), kNumMeterModes)));
     }
-    if (auto* p = apvts_.getRawParameterValue("ref_dbfs")) {
-        meterEngine_.setReferenceDbFS(getRefDbFSFromIndex(static_cast<int>(p->load())));
+    if (refParam_ != nullptr) {
+        meterEngine_.setReferenceDbFS(getRefDbFSFromIndex(
+            choiceIndex(refParam_->load(std::memory_order_relaxed), kNumRefLevels, 1)));
     }
-    if (auto* p = apvts_.getRawParameterValue("routing")) {
-        meterEngine_.setRouting(static_cast<ChannelRouting>(static_cast<int>(p->load())));
+    if (routingParam_ != nullptr) {
+        meterEngine_.setRouting(static_cast<ChannelRouting>(
+            choiceIndex(routingParam_->load(std::memory_order_relaxed), kNumRoutings)));
     }
-    if (auto* p = apvts_.getRawParameterValue("peak_hold")) {
-        meterEngine_.setPeakHoldMode(static_cast<PeakHoldMode>(static_cast<int>(p->load())));
+    if (peakHoldParam_ != nullptr) {
+        meterEngine_.setPeakHoldMode(static_cast<PeakHoldMode>(
+            choiceIndex(peakHoldParam_->load(std::memory_order_relaxed), kNumPeakHoldModes)));
     }
 }
 
@@ -116,22 +129,74 @@ void DLAnalogueAudioProcessor::getStateInformation(juce::MemoryBlock& destData) 
     auto state = apvts_.copyState();
     state.setProperty("editorWidth", savedWidth_.load(std::memory_order_relaxed), nullptr);
     state.setProperty("editorHeight", savedHeight_.load(std::memory_order_relaxed), nullptr);
+    state.setProperty("palette", paletteIndex_.load(std::memory_order_relaxed), nullptr);
+    state.setProperty("collapsed", collapsed_.load(std::memory_order_relaxed), nullptr);
     if (auto xml = state.createXml()) {
         copyXmlToBinary(*xml, destData);
     }
 }
 
+namespace {
+// Reads a numeric property defensively: non-numeric / NaN / Inf => fallback.
+int readIntProperty(const juce::ValueTree& tree, const juce::Identifier& id, int fallback, int lo, int hi) {
+    const auto& v = tree.getProperty(id);
+    if (v.isVoid()) {
+        return fallback;
+    }
+    const double d = static_cast<double>(v);
+    if (!std::isfinite(d)) {
+        return fallback;
+    }
+    return static_cast<int>(std::lround(std::clamp(d, static_cast<double>(lo), static_cast<double>(hi))));
+}
+
+// Legacy (v1.0.0) sessions stored palette / collapsed as PARAM children.
+int readLegacyParam(const juce::ValueTree& tree, const juce::String& paramId, int fallback, int lo, int hi) {
+    const auto child = tree.getChildWithProperty("id", paramId);
+    return child.isValid() ? readIntProperty(child, "value", fallback, lo, hi) : fallback;
+}
+} // namespace
+
 void DLAnalogueAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
-    if (auto xml = getXmlFromBinary(data, sizeInBytes)) {
-        if (xml->hasTagName(apvts_.state.getType())) {
-            auto tree = juce::ValueTree::fromXml(*xml);
-            const int w = tree.getProperty("editorWidth", 780);
-            const int h = tree.getProperty("editorHeight", 430);
-            savedWidth_.store(std::clamp(w, 320, 1800), std::memory_order_relaxed);
-            savedHeight_.store(std::clamp(h, 130, 1100), std::memory_order_relaxed);
-            apvts_.replaceState(tree);
+    // Host-supplied state is untrusted (it comes from project / preset files).
+    if (!state_safety::isStateBlobAcceptable(data, sizeInBytes)) {
+        return;
+    }
+
+    auto xml = getXmlFromBinary(data, sizeInBytes);
+    if (xml == nullptr || !xml->hasTagName(apvts_.state.getType())) {
+        return;
+    }
+
+    auto tree = juce::ValueTree::fromXml(*xml);
+    if (!tree.isValid()) {
+        return;
+    }
+
+    savedWidth_.store(readIntProperty(tree, "editorWidth", 780, 320, 1800), std::memory_order_relaxed);
+    savedHeight_.store(readIntProperty(tree, "editorHeight", 430, 128, 1100), std::memory_order_relaxed);
+
+    const int legacyPalette = readLegacyParam(tree, "palette", 0, 0, kNumPalettes - 1);
+    const int legacyCollapsed = readLegacyParam(tree, "collapsed", 0, 0, 1);
+    paletteIndex_.store(readIntProperty(tree, "palette", legacyPalette, 0, kNumPalettes - 1), std::memory_order_relaxed);
+    collapsed_.store(readIntProperty(tree, "collapsed", legacyCollapsed, 0, 1) != 0, std::memory_order_relaxed);
+
+    // Keep only PARAM children for known parameters with finite numeric values.
+    // Anything else (unknown ids, legacy palette/collapsed, "nan", "inf") is
+    // dropped so the parameter falls back to its default instead of feeding
+    // NaN into JUCE's range conversion.
+    for (int i = tree.getNumChildren(); --i >= 0;) {
+        const auto child = tree.getChild(i);
+        const auto paramId = child.getProperty("id").toString();
+        const auto& value = child.getProperty("value");
+        const bool known = apvts_.getParameter(paramId) != nullptr;
+        const bool finite = !value.isVoid() && std::isfinite(static_cast<double>(value));
+        if (!known || !finite) {
+            tree.removeChild(i, nullptr);
         }
     }
+
+    apvts_.replaceState(tree);
 }
 
 } // namespace dl_analogue

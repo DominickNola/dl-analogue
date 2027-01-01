@@ -120,7 +120,10 @@ export class AnalogMeterChannel {
   }
 
   processSample(sample) {
-    const absSample = Math.abs(sample);
+    // Non-finite samples (NaN/Infinity) drive silence but still light the LED,
+    // so they can never poison the oscillator state.
+    const nonFinite = !Number.isFinite(sample);
+    const absSample = nonFinite ? 0 : Math.abs(sample);
     let rectDrive = absSample * this.invRefGain;
     if (rectDrive > COIL_SAT_CEILING) {
       rectDrive = COIL_SAT_CEILING + 0.25 * Math.tanh(rectDrive - COIL_SAT_CEILING);
@@ -141,6 +144,13 @@ export class AnalogMeterChannel {
       const accel = this.omegaSq * (rectDrive - this.coilPos) - this.twoZetaOmega * this.coilVel;
       this.coilVel += accel * this.dt;
       this.coilPos += this.coilVel * this.dt;
+    }
+
+    if (!Number.isFinite(this.coilPos) || !Number.isFinite(this.coilVel) || !Number.isFinite(this.ppmEnvelope)) {
+      this.coilPos = 0;
+      this.coilVel = 0;
+      this.ppmEnvelope = 0;
+      this.peakNeedleLinear = 0;
     }
 
     if (this.coilPos < 0) {
@@ -171,7 +181,7 @@ export class AnalogMeterChannel {
       this.hasMax = true;
     }
 
-    const isDigitalClip = absSample >= 0.9999;
+    const isDigitalClip = nonFinite || absSample >= 0.9999;
     const isVuOverload = this.coilPos >= PLUS3_VU_LINEAR * 0.995;
     if (isDigitalClip) this.digitalClipped = true;
 

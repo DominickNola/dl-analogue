@@ -84,6 +84,9 @@ public:
     }
 
     void setReferenceDbFS(double refDbFS) noexcept {
+        if (!std::isfinite(refDbFS)) {
+            refDbFS = -18.0;
+        }
         refDbFS_ = std::clamp(refDbFS, -30.0, -3.0);
         refRmsLinear_ = std::pow(10.0, refDbFS_ / 20.0);
         invRefGain_ = kSineFormFactor / refRmsLinear_;
@@ -102,7 +105,11 @@ public:
     }
 
     inline void processSample(float sample) noexcept {
-        const double absSample = std::abs(static_cast<double>(sample));
+        // Untrusted input: a NaN/Inf from an upstream plug-in must never poison the
+        // oscillator state (it would freeze the needle until reload). Non-finite
+        // samples drive the coil with silence but still light the overload LED.
+        const bool nonFinite = !std::isfinite(sample);
+        const double absSample = nonFinite ? 0.0 : std::abs(static_cast<double>(sample));
 
         // 1. Full-wave rectifier drive normalized so 1 kHz sine at refDbFS RMS => mean 1.0 (0 VU)
         double rectDrive = absSample * invRefGain_;
@@ -132,6 +139,14 @@ public:
             const double accel = omegaSq_ * (rectDrive - coilPos_) - twoZetaOmega_ * coilVel_;
             coilVel_ += accel * dt_;
             coilPos_ += coilVel_ * dt_;
+        }
+
+        // Self-heal if the state ever becomes non-finite (belt and braces)
+        if (!std::isfinite(coilPos_) || !std::isfinite(coilVel_) || !std::isfinite(ppmEnvelope_)) {
+            coilPos_ = 0.0;
+            coilVel_ = 0.0;
+            ppmEnvelope_ = 0.0;
+            peakNeedleLinear_ = 0.0;
         }
 
         // Soft physical end-stops with realistic slight rubber-bumper rebound
@@ -170,7 +185,7 @@ public:
         }
 
         // 5. Recessed Peak / Overload LED (lights on VU pegging >= +3.0 VU or actual digital clip >= 0.0 dBFS)
-        const bool isDigitalClip = (absSample >= 0.9999); // True 0.0 dBFS digital clip (does not false-trigger on -0.1 dBFS mastered ceilings)
+        const bool isDigitalClip = nonFinite || (absSample >= 0.9999); // True 0.0 dBFS digital clip (does not false-trigger on -0.1 dBFS mastered ceilings)
         const bool isVuOverload = (coilPos_ >= kPlus3VuLinear * 0.995);
         if (isDigitalClip) {
             digitalClipped_ = true;

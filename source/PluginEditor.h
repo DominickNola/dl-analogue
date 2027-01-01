@@ -9,8 +9,7 @@
 namespace dl_analogue {
 
 class DLAnalogueAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                       private juce::Timer,
-                                       private juce::AudioProcessorValueTreeState::Listener {
+                                       private juce::Timer {
 public:
     explicit DLAnalogueAudioProcessorEditor(DLAnalogueAudioProcessor& processor);
     ~DLAnalogueAudioProcessorEditor() override;
@@ -25,7 +24,9 @@ public:
 
 private:
     void timerCallback() override;
-    void parameterChanged(const juce::String& parameterID, float newValue) override;
+    void pollParameterAndStateChanges();
+    void applyMeterModeLabel(int modeIndex);
+    void applyPeakHoldVisibility(int peakHoldIndex);
 
     void applyPalette(PaletteId id);
     void applyCollapsedState(bool collapsed, bool adjustWindowHeight);
@@ -83,6 +84,12 @@ private:
     bool pinned_ = false;
     bool mouseInside_ = false;
     int readoutFrameCounter_ = 0;
+
+    // Last-seen values, polled on the message thread by the 60 Hz timer.
+    // (No APVTS listeners: those can fire on the audio thread during automation.)
+    int lastMeterMode_ = -1;
+    int lastPeakHold_ = -1;
+    int lastRouting_ = -1;
 
     juce::String leftCurrentText_{"-inf"};
     juce::String leftMaxText_{"---"};

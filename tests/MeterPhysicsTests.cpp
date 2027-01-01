@@ -1,8 +1,11 @@
 #include "../source/dsp/StereoMeterEngine.h"
+#include "../source/StateSafety.h"
 
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
+#include <string>
 #include <vector>
 
 using namespace dl_analogue;
@@ -169,7 +172,90 @@ void testStereoMidSideAndReset() {
     std::cout << "[PASS] StereoMeterEngine M/S routing and peak reset\n";
 }
 
+void expectTrue(bool cond, const char* label) {
+    if (!cond) {
+        std::cerr << "[FAIL] " << label << "\n";
+        std::exit(1);
+    }
+    std::cout << "[PASS] " << label << "\n";
+}
+
+// A NaN / Inf sample from an upstream plug-in must not freeze the needles.
+void testNonFiniteInputDoesNotPoisonState() {
+    for (auto mode : { MeterMode::VU, MeterMode::VUFast, MeterMode::PPM }) {
+        AnalogMeterChannel ch;
+        ch.prepare(48000.0);
+        ch.setMode(mode);
+        ch.setReferenceDbFS(-18.0);
+
+        const double amp = std::pow(10.0, -18.0 / 20.0) * std::sqrt(2.0);
+        auto feedSine = [&](int n) {
+            for (int i = 0; i < n; ++i) {
+                ch.processSample(static_cast<float>(amp * std::sin(kTwoPi * 1000.0 * i / 48000.0)));
+            }
+        };
+
+        feedSine(24000);
+        ch.processSample(std::numeric_limits<float>::quiet_NaN());
+        ch.processSample(std::numeric_limits<float>::infinity());
+        ch.processSample(-std::numeric_limits<float>::infinity());
+        expectTrue(std::isfinite(ch.needleLinear()) && std::isfinite(ch.peakNeedleLinear()),
+                   "Needle stays finite after NaN/Inf samples");
+        expectTrue(ch.overloadLed() > 0.99, "Non-finite samples light the overload LED");
+
+        feedSine(48000); // Needle must keep tracking real audio afterwards
+        expectTrue(std::isfinite(ch.currentVuDb()) && ch.needleLinear() > 0.5,
+                   "Needle recovers and tracks audio after NaN/Inf");
+    }
+
+    // NaN reference level must fall back to a sane value
+    AnalogMeterChannel ch;
+    ch.prepare(48000.0);
+    ch.setReferenceDbFS(std::numeric_limits<double>::quiet_NaN());
+    ch.processSample(0.1f);
+    expectTrue(std::isfinite(ch.needleLinear()), "NaN reference level is rejected");
+
+    // Engine-level: float overflow in Mid/Side sum (FLT_MAX + FLT_MAX = Inf)
+    StereoMeterEngine engine;
+    engine.prepare(48000.0);
+    engine.setRouting(ChannelRouting::MidSide);
+    std::vector<float> big(512, std::numeric_limits<float>::max());
+    engine.processBlock(big.data(), big.data(), 512);
+    const auto snap = engine.readSnapshot();
+    expectTrue(std::isfinite(snap.left.needleLinear) && std::isfinite(snap.right.needleLinear),
+               "Mid/Side float overflow does not poison engine");
+}
+
+// Host-supplied state blobs and parameter values are untrusted.
+void testStateSafety() {
+    using namespace state_safety;
+
+    const std::string good = "<?xml version=\"1.0\"?><DLAnalogueState editorWidth=\"780\">"
+                             "<PARAM id=\"meter_mode\" value=\"0\"/><PARAM id=\"routing\" value=\"0\"/>"
+                             "</DLAnalogueState>";
+    expectTrue(isStateBlobAcceptable(good.data(), static_cast<int>(good.size())), "Normal state blob accepted");
+
+    std::string nested;
+    for (int i = 0; i < 5000; ++i) nested += "<a>";
+    expectTrue(!isStateBlobAcceptable(nested.data(), static_cast<int>(nested.size())),
+               "Deeply nested XML state rejected before parsing");
+
+    std::string huge(kMaxStateBytes + 1, ' ');
+    expectTrue(!isStateBlobAcceptable(huge.data(), static_cast<int>(huge.size())), "Oversized state rejected");
+    expectTrue(!isStateBlobAcceptable(nullptr, 10), "Null state rejected");
+    expectTrue(!isStateBlobAcceptable(good.data(), 0), "Empty state rejected");
+    expectTrue(!isStateBlobAcceptable(good.data(), -5), "Negative size rejected");
+
+    expectTrue(choiceIndex(std::numeric_limits<float>::quiet_NaN(), 3) == 0, "NaN choice -> fallback");
+    expectTrue(choiceIndex(std::numeric_limits<float>::quiet_NaN(), 9, 1) == 1, "NaN ref -> default -18 dBFS");
+    expectTrue(choiceIndex(std::numeric_limits<float>::infinity(), 3) == 0, "Inf choice -> fallback");
+    expectTrue(choiceIndex(-7.0f, 3) == 0, "Negative choice clamped");
+    expectTrue(choiceIndex(99.0f, 3) == 2, "Large choice clamped");
+    expectTrue(choiceIndex(1.6f, 3) == 2, "Choice rounded");
+}
+
 } // namespace
+
 
 int main() {
     std::cout << "=== DL Analogue DSP Physics Unit Tests ===\n";
@@ -178,6 +264,8 @@ int main() {
     testEndStopsAndOverloadLed();
     testQuietTrackWithTransientsDoesNotFalseClip();
     testStereoMidSideAndReset();
+    testNonFiniteInputDoesNotPoisonState();
+    testStateSafety();
     std::cout << "All DSP tests passed!\n";
     return 0;
 }

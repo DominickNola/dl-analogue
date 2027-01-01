@@ -1,5 +1,6 @@
 #pragma once
 
+#include "StateSafety.h"
 #include "dsp/StereoMeterEngine.h"
 #include "ui/MeterPalettes.h"
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -51,6 +52,28 @@ public:
         savedHeight_.store(h, std::memory_order_relaxed);
     }
 
+    // UI-only preferences. Stored in the plugin state (recalled with the session)
+    // but deliberately NOT host parameters, so they never clutter automation lanes
+    // or mark the project as modified when clicked.
+    PaletteId getPalette() const noexcept {
+        return static_cast<PaletteId>(paletteIndex_.load(std::memory_order_relaxed));
+    }
+    void setPalette(PaletteId id) noexcept {
+        paletteIndex_.store(std::clamp(static_cast<int>(id), 0, kNumPalettes - 1), std::memory_order_relaxed);
+    }
+    bool getCollapsed() const noexcept { return collapsed_.load(std::memory_order_relaxed); }
+    void setCollapsed(bool c) noexcept { collapsed_.store(c, std::memory_order_relaxed); }
+
+    // Safe, clamped choice-parameter index (NaN / out-of-range tolerant).
+    int getChoiceIndex(const char* paramId, int numChoices) const noexcept;
+
+    static constexpr int kNumPalettes = 3;
+    static constexpr int kNumMeterModes = 3;
+    static constexpr int kNumLineUps = 4;
+    static constexpr int kNumRefLevels = 9;
+    static constexpr int kNumRoutings = 3;
+    static constexpr int kNumPeakHoldModes = 3;
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     void syncEngineParameters() noexcept;
@@ -60,6 +83,13 @@ private:
 
     std::atomic<int> savedWidth_{780};
     std::atomic<int> savedHeight_{430};
+    std::atomic<float>* meterModeParam_ = nullptr;
+    std::atomic<float>* refParam_ = nullptr;
+    std::atomic<float>* routingParam_ = nullptr;
+    std::atomic<float>* peakHoldParam_ = nullptr;
+
+    std::atomic<int> paletteIndex_{0};
+    std::atomic<bool> collapsed_{false};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DLAnalogueAudioProcessor)
 };

@@ -24,11 +24,13 @@ if(DL_ANALOGUE_JUCE_DIR AND EXISTS "${DL_ANALOGUE_JUCE_DIR}/CMakeLists.txt")
     message(STATUS "Using local JUCE from: ${DL_ANALOGUE_JUCE_DIR}")
     add_subdirectory("${DL_ANALOGUE_JUCE_DIR}" JUCE)
 else()
+    # JUCE 8.0.15 (bundles the MIT-licensed VST3 SDK 3.8). Pinned to an
+    # immutable commit archive + SHA-256 so the dependency cannot silently change.
     FetchContent_Declare(
         JUCE
-        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG        8.0.6
-        GIT_SHALLOW    TRUE
+        URL      https://github.com/juce-framework/JUCE/archive/91ad83ae34a81e0833b1a2b0866f54846370ae53.tar.gz
+        URL_HASH SHA256=04f8d5055382582c757be9da069ea98338005f98248facd9c2804435ac853e70
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     )
     FetchContent_MakeAvailable(JUCE)
 endif()
@@ -54,6 +56,10 @@ juce_add_plugin(DLAnalogue
     PRODUCT_NAME                "DL Analogue"
     VST3_CATEGORIES             "Analyzer"
     AU_MAIN_TYPE                "kAudioUnitType_Effect"
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT  "DL Analogue needs audio input access to meter incoming signals."
+    HARDENED_RUNTIME_ENABLED    TRUE
+    HARDENED_RUNTIME_OPTIONS    com.apple.security.device.audio-input
 )
 
 target_sources(DLAnalogue

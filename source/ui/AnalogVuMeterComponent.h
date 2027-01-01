@@ -53,7 +53,7 @@ private:
 
     DialGeometry computeGeometry(juce::Rectangle<float> bounds) const noexcept;
     float linearToAngleRad(double linearVal, const DialGeometry& geom) const noexcept;
-    void rebuildStaticFaceplateCache();
+    void rebuildStaticFaceplateCache(float physicalScale);
 
     PaletteId paletteId_ = PaletteId::ConsoleSlate;
     juce::String modeLabel_ = "VU";

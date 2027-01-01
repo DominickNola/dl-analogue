@@ -38,6 +38,10 @@ void AnalogVuMeterComponent::setShowPeakNeedle(bool show) {
 }
 
 bool AnalogVuMeterComponent::updateMeterState(float needleLinear, float peakNeedleLinear, float overloadLed) {
+    // Defensive: never let a non-finite value reach the needle angle maths
+    if (!std::isfinite(needleLinear)) needleLinear = 0.0f;
+    if (!std::isfinite(peakNeedleLinear)) peakNeedleLinear = 0.0f;
+    if (!std::isfinite(overloadLed)) overloadLed = 0.0f;
     const bool changed = std::abs(needleLinear - needleLinear_) > 0.00025f
                       || std::abs(peakNeedleLinear - peakNeedleLinear_) > 0.00025f
                       || std::abs(overloadLed - overloadLed_) > 0.002f;
@@ -98,17 +102,14 @@ float AnalogVuMeterComponent::linearToAngleRad(double linearVal, const DialGeome
     return static_cast<float>(geom.startAngleRad + norm * (geom.endAngleRad - geom.startAngleRad));
 }
 
-void AnalogVuMeterComponent::rebuildStaticFaceplateCache() {
+void AnalogVuMeterComponent::rebuildStaticFaceplateCache(float physicalScale) {
     const int w = getWidth();
     const int h = getHeight();
     if (w <= 4 || h <= 4) {
         return;
     }
 
-    const float scale = static_cast<float>(juce::Desktop::getInstance().getDisplays()
-        .getDisplayForRect(getScreenBounds())
-        ->scale);
-    const float renderScale = std::clamp(scale, 1.0f, 3.0f);
+    const float renderScale = std::clamp(physicalScale, 1.0f, 3.0f);
 
     cachedFaceplate_ = juce::Image(juce::Image::ARGB,
                                    static_cast<int>(std::ceil(w * renderScale)),
@@ -325,11 +326,16 @@ void AnalogVuMeterComponent::paint(juce::Graphics& g) {
         return;
     }
 
-    const float currentScale = static_cast<float>(juce::Desktop::getInstance().getDisplays()
-        .getDisplayForRect(getScreenBounds())
-        ->scale);
-    if (cacheDirty_ || cachedFaceplate_.isNull() || std::abs(currentScale - cachedScale_) > 0.05f) {
-        rebuildStaticFaceplateCache();
+    // Physical pixel scale straight from the render context. Never dereference
+    // Displays::getDisplayForRect(): it returns nullptr during display
+    // reconfiguration, sleep/wake or when the window is off-screen.
+    float currentScale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    if (!std::isfinite(currentScale) || currentScale <= 0.0f) {
+        currentScale = 1.0f;
+    }
+    const float clampedScale = std::clamp(currentScale, 1.0f, 3.0f);
+    if (cacheDirty_ || cachedFaceplate_.isNull() || std::abs(clampedScale - cachedScale_) > 0.05f) {
+        rebuildStaticFaceplateCache(clampedScale);
     }
 
     // 1. Blit pre-rendered HiDPI static faceplate (near-zero CPU)

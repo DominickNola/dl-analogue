@@ -6,12 +6,18 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Least privilege: this workflow only needs to read the repo and upload artifacts.
+permissions:
+  contents: read
+
 jobs:
   macos:
     name: macOS Universal (arm64 + x86_64) VST3 + AU
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Configure CMake (Universal Release, macOS 11.0+)
         run: |
@@ -76,7 +82,7 @@ jobs:
           tar -czf dist-macos/DL-Analogue-macOS-Universal.tar.gz -C staging DL-Analogue-macOS
 
       - name: Upload macOS VST3 / AU / Standalone Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: DL-Analogue-macOS-Universal
           path: dist-macos/DL-Analogue-macOS-Universal.tar.gz
@@ -85,7 +91,9 @@ jobs:
     name: Linux VST3 & DSP Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install JUCE Linux Dependencies
         run: |
