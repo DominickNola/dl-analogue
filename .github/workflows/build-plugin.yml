@@ -27,24 +27,52 @@ jobs:
       - name: Run C++20 DSP Physics Tests
         run: ctest --test-dir build --output-on-failure
 
-      - name: Ad-hoc sign bundles for local Mac mini use
+      - name: Ad-hoc sign and verify bundles for local Mac mini use
         run: |
           codesign --force --deep --sign - "build/DLAnalogue_artefacts/Release/VST3/DL Analogue.vst3"
           codesign --force --deep --sign - "build/DLAnalogue_artefacts/Release/AU/DL Analogue.component"
           codesign --force --deep --sign - "build/DLAnalogue_artefacts/Release/Standalone/DL Analogue.app"
+          codesign --verify --deep --strict "build/DLAnalogue_artefacts/Release/VST3/DL Analogue.vst3"
+          codesign --verify --deep --strict "build/DLAnalogue_artefacts/Release/AU/DL Analogue.component"
+          codesign --verify --deep --strict "build/DLAnalogue_artefacts/Release/Standalone/DL Analogue.app"
 
-      - name: Package macOS Release Bundles
+      - name: Validate Audio Unit with Apple auval
         run: |
-          mkdir -p dist-macos
-          cp -R "build/DLAnalogue_artefacts/Release/VST3/DL Analogue.vst3" dist-macos/
-          cp -R "build/DLAnalogue_artefacts/Release/AU/DL Analogue.component" dist-macos/
-          cp -R "build/DLAnalogue_artefacts/Release/Standalone/DL Analogue.app" dist-macos/
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R "build/DLAnalogue_artefacts/Release/AU/DL Analogue.component" "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aufx DLvu DLAn
+
+      - name: Package macOS Release Archive (preserves +x permissions & codesign)
+        run: |
+          mkdir -p staging/DL-Analogue-macOS dist-macos
+          ditto "build/DLAnalogue_artefacts/Release/VST3/DL Analogue.vst3" "staging/DL-Analogue-macOS/DL Analogue.vst3"
+          ditto "build/DLAnalogue_artefacts/Release/AU/DL Analogue.component" "staging/DL-Analogue-macOS/DL Analogue.component"
+          ditto "build/DLAnalogue_artefacts/Release/Standalone/DL Analogue.app" "staging/DL-Analogue-macOS/DL Analogue.app"
+          cat << 'EOF' > "staging/DL-Analogue-macOS/Install-DL-Analogue.command"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/VST3" "$HOME/Library/Audio/Plug-Ins/Components"
+          rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/DL Analogue.vst3" "$HOME/Library/Audio/Plug-Ins/Components/DL Analogue.component"
+          ditto "$DIR/DL Analogue.vst3" "$HOME/Library/Audio/Plug-Ins/VST3/DL Analogue.vst3"
+          ditto "$DIR/DL Analogue.component" "$HOME/Library/Audio/Plug-Ins/Components/DL Analogue.component"
+          chmod +x "$HOME/Library/Audio/Plug-Ins/VST3/DL Analogue.vst3/Contents/MacOS/DL Analogue"
+          chmod +x "$HOME/Library/Audio/Plug-Ins/Components/DL Analogue.component/Contents/MacOS/DL Analogue"
+          xattr -cr "$HOME/Library/Audio/Plug-Ins/VST3/DL Analogue.vst3" "$HOME/Library/Audio/Plug-Ins/Components/DL Analogue.component"
+          codesign --force --deep --sign - "$HOME/Library/Audio/Plug-Ins/VST3/DL Analogue.vst3"
+          codesign --force --deep --sign - "$HOME/Library/Audio/Plug-Ins/Components/DL Analogue.component"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          echo "Installed DL Analogue VST3 & AU! Reopen Ableton Live and Option-click Rescan."
+          EOF
+          chmod +x "staging/DL-Analogue-macOS/Install-DL-Analogue.command"
+          tar -czf dist-macos/DL-Analogue-macOS-Universal.tar.gz -C staging DL-Analogue-macOS
 
       - name: Upload macOS VST3 / AU / Standalone Artifact
         uses: actions/upload-artifact@v4
         with:
           name: DL-Analogue-macOS-Universal
-          path: dist-macos/
+          path: dist-macos/DL-Analogue-macOS-Universal.tar.gz
 
   linux:
     name: Linux VST3 & DSP Tests
